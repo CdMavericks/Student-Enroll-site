@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>QR Attendance Scanner</title>
+
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: #f4f4f4;
+            padding: 20px;
+            text-align: center;
+        }
+
+        #dropzone {
+            width: 400px;
+            height: 300px;
+            border: 3px dashed #777;
+            border-radius: 12px;
+            margin: 20px auto;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: white;
+            cursor: pointer;
+        }
+
+        #dropzone.hover {
+            border-color: #0056ff;
+        }
+
+        #preview {
+            max-width: 350px;
+            margin-top: 20px;
+            display: none;
+        }
+
+        #result {
+            margin-top: 20px;
+            font-size: 20px;
+        }
+    </style>
+</head>
+<body>
+
+    <h2>ClassSight — QR Scanner</h2>
+    <p>Drag & drop a screenshot containing the QR code.</p>
+
+    <div id="dropzone">Drop QR Screenshot Here</div>
+
+    <img id="preview" />
+
+    <div id="result"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/jsqr/dist/jsQR.js"></script>
+<script>
+const BACKEND_REDEEM = "http://127.0.0.1:5005/api/qr/redeem";
+
+const dropzone = document.getElementById("dropzone");
+const preview = document.getElementById("preview");
+const resultBox = document.getElementById("result");
+
+dropzone.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    dropzone.classList.add("hover");
+});
+
+dropzone.addEventListener("dragleave", () => {
+    dropzone.classList.remove("hover");
+});
+
+dropzone.addEventListener("drop", async (e) => {
+    e.preventDefault();
+    dropzone.classList.remove("hover");
+
+    const file = e.dataTransfer.files[0];
+    if (!file) return;
+
+    const imgURL = URL.createObjectURL(file);
+    preview.src = imgURL;
+    preview.style.display = "block";
+
+    // Wait until image loads
+    preview.onload = () => processImage(preview);
+});
+
+async function processImage(img) {
+    // Draw image into canvas
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d");
+
+    canvas.width = img.width;
+    canvas.height = img.height;
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+    // Extract QR
+    const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const qr = jsQR(imageData.data, canvas.width, canvas.height);
+
+    if (!qr) {
+        resultBox.innerHTML = "<b style='color:red'>❌ No QR code detected</b>";
+        return;
+    }
+
+    const token = qr.data;
+    console.log("QR Content:", token);
+
+    await sendToBackend(token);
+}
+
+async function sendToBackend(token) {
+    try {
+        const res = await fetch(BACKEND_REDEEM, {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({ token_value: token })
+        });
+
+        const data = await res.json();
+
+        // Interpret result
+        if (data.status === "success") {
+            resultBox.innerHTML = `<b style='color:green'>✔ Attendance Marked<br>USN: ${data.usn}<br>Class: ${data.class_id}</b>`;
+        }
+
+        else if (data.status === "already_marked") {
+            resultBox.innerHTML = `<b style='color:orange'>⚠ Already Marked Today</b>`;
+        }
+
+        else if (data.detail === "Token expired") {
+            resultBox.innerHTML = `<b style='color:red'>❌ Token Expired</b>`;
+        }
+
+        else {
+            resultBox.innerHTML = `<b style='color:red'>❌ Invalid or Rejected</b>`;
+        }
+
+    } catch (err) {
+        resultBox.innerHTML = "<b style='color:red'>❌ Backend unreachable</b>";
+    }
+}
+</script>
+
+</body>
+</html>

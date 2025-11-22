@@ -57,6 +57,9 @@ const db = await mysql.createConnection({
 
 console.log("✔️ Connected to MySQL");
 
+
+
+
 /* ---------------------------------------------------------
    TABLES
 ---------------------------------------------------------- */
@@ -98,6 +101,20 @@ console.log("✔️ student_info table ready");
 ---------------------------------------------------------- */
 function isBase64Image(str) {
   return typeof str === "string" && str.startsWith("data:image");
+
+  
+}
+
+
+async function verifyUserOwnsUsn(userId, usn) {
+  const [rows] = await db.execute(
+    `SELECT usn FROM student_info WHERE user_id = ? LIMIT 1`,
+    [userId]
+  );
+
+  if (!rows.length) return false;
+
+  return rows[0].usn.toUpperCase() === usn.toUpperCase();
 }
 
 /* ---------------------------------------------------------
@@ -166,6 +183,8 @@ app.post("/enroll", async (req, res) => {
   }
 });
 
+
+
 /* ---------------------------------------------------------
    /saveStudentInfo — cleans studentName
 ---------------------------------------------------------- */
@@ -204,26 +223,39 @@ app.post("/saveStudentInfo", async (req, res) => {
 /* ---------------------------------------------------------
    /getEnrollment
 ---------------------------------------------------------- */
-app.get("/getEnrollment", async (req, res) => {
+app.get("/status", async (req, res) => {
   try {
     const userId = req.query.userId;
     if (!userId)
       return res.status(400).json({ status: "error", error: "Missing userId" });
 
-    const [rows] = await db.execute(
-      `SELECT user_id, usn, student_name, student_branch, student_section, url_frontal
-       FROM enrollments WHERE user_id = ? LIMIT 1`,
+    const [infoRows] = await db.execute(
+      `SELECT * FROM student_info WHERE user_id = ? LIMIT 1`,
       [userId]
     );
 
-    if (!rows.length) return res.json({ status: "error", error: "not_found" });
+    const [enrollRows] = await db.execute(
+      `SELECT * FROM enrollments WHERE user_id = ? LIMIT 1`,
+      [userId]
+    );
 
-    return res.json({ status: "success", ...rows[0] });
+    const profileSaved = infoRows.length > 0;
+    const photoEnrolled =
+      enrollRows.length > 0 && enrollRows[0].url_frontal != null;
+
+    return res.json({
+      status: "success",
+      profileSaved,
+      photoEnrolled,
+      student_info: profileSaved ? infoRows[0] : null,
+      enrollment: enrollRows.length ? enrollRows[0] : null,
+    });
   } catch (err) {
-    console.error("GET ENROLLMENT ERROR:", err);
+    console.error("STATUS ERROR:", err);
     return res.status(500).json({ status: "error", error: err.message });
   }
 });
+
 
 /* ---------------------------------------------------------
    /status — master flow state
@@ -260,6 +292,179 @@ app.get("/status", async (req, res) => {
     return res.status(500).json({ status: "error", error: err.message });
   }
 });
+
+app.get("/status", async (req, res) => {
+  try {
+    const userId = req.query.userId;
+    if (!userId)
+      return res.status(400).json({ status: "error", error: "Missing userId" });
+
+    const [infoRows] = await db.execute(
+      `SELECT * FROM student_info WHERE user_id = ? LIMIT 1`,
+      [userId]
+    );
+
+    const [enrollRows] = await db.execute(
+      `SELECT * FROM enrollments WHERE user_id = ? LIMIT 1`,
+      [userId]
+    );
+
+    const profileSaved = infoRows.length > 0;
+    const photoEnrolled =
+      enrollRows.length > 0 && enrollRows[0].url_frontal != null;
+
+    return res.json({
+      status: "success",
+      profileSaved,
+      photoEnrolled,
+      student_info: profileSaved ? infoRows[0] : null,
+      enrollment: enrollRows.length ? enrollRows[0] : null,
+    });
+  } catch (err) {
+    console.error("STATUS ERROR:", err);
+    return res.status(500).json({ status: "error", error: err.message });
+  }
+});
+
+
+app.get("/student/info", async (req, res) => {
+  try {
+    const { userId, usn } = req.query;
+
+    if (!userId || !usn)
+      return res.status(400).json({ error: "Missing userId or usn" });
+
+    const allowed = await verifyUserOwnsUsn(userId, usn);
+    if (!allowed)
+      return res.status(403).json({ error: "Access denied" });
+
+    const usnSafe = usn.trim().toUpperCase();
+
+    const [rows] = await db.execute(
+      `SELECT usn, name AS student_name, class AS student_section
+       FROM students
+       WHERE usn = ?
+       LIMIT 1`,
+      [usnSafe]
+    );
+
+    if (!rows.length)
+      return res.status(404).json({ error: "Student not found" });
+
+    const s = rows[0];
+
+    return res.json({
+      usn: s.usn,
+      student_name: s.student_name,
+      student_branch: s.usn.slice(5, 7),  // CS / IS
+      student_section: s.student_section
+    });
+
+  } catch (err) {
+    console.error("SECURE INFO ERROR:", err);
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.get("/student/attendance/summary", async (req, res) => {
+  try {
+    const { userId, usn } = req.query;
+
+    if (!userId || !usn)
+      return res.status(400).json({ error: "Missing userId or usn" });
+
+    const allowed = await verifyUserOwnsUsn(userId, usn);
+    if (!allowed)
+      return res.status(403).json({ error: "Access denied" });
+
+    const usnSafe = usn.trim().toUpperCase();
+
+    // Overall summary
+    const [rows] = await db.execute(
+      `SELECT
+         SUM(fa.final_status = 'Present') AS attended,
+         COUNT(*) AS total_classes
+       FROM final_attendance fa
+       WHERE fa.student_usn = ?`,
+      [usnSafe]
+    );
+
+    const attended = Number(rows[0].attended || 0);
+    const total = Number(rows[0].total_classes || 0);
+    const percentage = total > 0 ? (attended / total) * 100 : 0;
+
+    // Subject-wise
+    const [subjects] = await db.execute(
+      `SELECT 
+         tt.subject,
+         SUM(fa.final_status = 'Present') AS attended,
+         COUNT(*) AS total
+       FROM final_attendance fa
+       JOIN timetable tt ON fa.class_id = tt.class_id
+       WHERE fa.student_usn = ?
+       GROUP BY tt.subject`,
+      [usnSafe]
+    );
+
+    const by_subject = subjects.map(r => ({
+      subject: r.subject,
+      attended: Number(r.attended),
+      total: Number(r.total),
+      percentage: Number(((r.attended / r.total) * 100).toFixed(2))
+    }));
+
+    return res.json({
+      overall: {
+        attended,
+        total_classes: total,
+        percentage: Number(percentage.toFixed(2)),
+      },
+      by_subject
+    });
+
+  } catch (err) {
+    console.error("SECURE SUMMARY ERROR:", err);
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.get("/student/attendance/list", async (req, res) => {
+  try {
+    const { userId, usn } = req.query;
+
+    if (!userId || !usn)
+      return res.status(400).json({ error: "Missing userId or usn" });
+
+    const allowed = await verifyUserOwnsUsn(userId, usn);
+    if (!allowed)
+      return res.status(403).json({ error: "Access denied" });
+
+    const usnSafe = usn.trim().toUpperCase();
+
+    const [rows] = await db.execute(
+      `SELECT 
+         fa.date,
+         tt.weekday,
+         tt.subject,
+         TIME_FORMAT(tt.start_time, '%H:%i') AS start_time,
+         TIME_FORMAT(tt.end_time, '%H:%i') AS end_time,
+         fa.final_status AS status
+       FROM final_attendance fa
+       JOIN timetable tt ON fa.class_id = tt.class_id
+       WHERE fa.student_usn = ?
+       ORDER BY fa.date DESC, tt.start_time ASC`,
+      [usnSafe]
+    );
+
+    return res.json(rows);
+
+  } catch (err) {
+    console.error("SECURE LIST ERROR:", err);
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+
 
 /* ---------------------------------------------------------
    START

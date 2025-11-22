@@ -13,20 +13,24 @@
         margin: 30px auto;
         padding: 12px;
       }
+
+      /* 50–50 GRID */
       .grid {
         display: grid;
-        grid-template-columns: 300px 1fr;
-        gap: 20px;
+        grid-template-columns: 1fr 1fr;
+        gap: 24px;
         align-items: start;
       }
+
       .photo {
-        width: 260px;
-        height: 260px;
+        width: 220px;
+        height: 220px;
         border-radius: 12px;
         object-fit: cover;
         display: block;
         margin: 0 auto;
       }
+
       .card-center {
         text-align: center;
         padding: 18px;
@@ -82,6 +86,7 @@
       <p class="muted">Profile and enrolled photo are shown below.</p>
 
       <div class="grid">
+        <!-- LEFT SIDE -->
         <div class="card card-center">
           <img
             id="profilePhoto"
@@ -96,6 +101,7 @@
           </p>
         </div>
 
+        <!-- RIGHT SIDE -->
         <div class="card">
           <h3 id="displayName">Student</h3>
 
@@ -114,10 +120,20 @@
             </div>
           </div>
 
-          <div style="margin-top: 18px; display: flex; gap: 10px">
-            <button id="editProfileBtn" class="btn primary">
-              Edit Profile
+          <!-- QR SECTION -->
+          <div style="margin-top: 26px; padding: 13px 0;">
+            <h4 style="margin-bottom: 8px;">Attendance</h4>
+            <button id="qrBtn" class="btn primary" style="width: 100%; margin-bottom: 8px;">
+              Generate Attendance QR
             </button>
+            <button id="attendanceBtn" class="btn" style="width: 100%; background:#0f172a; color:#e5e7eb;">
+              View Attendance Dashboard
+            </button>
+          </div>
+
+
+          <div style="margin-top: 18px; display: flex; gap: 10px">
+            <button id="editProfileBtn" class="btn primary">Edit Profile</button>
             <button id="logoutBtn" class="btn danger">Log Out</button>
           </div>
 
@@ -136,7 +152,7 @@
       import {
         getAuth,
         onAuthStateChanged,
-        signOut,
+        signOut
       } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
 
       const firebaseConfig = {
@@ -145,7 +161,7 @@
         projectId: "cam-attendance-a4881",
         storageBucket: "cam-attendance-a4881.appspot.com",
         messagingSenderId: "344849505667",
-        appId: "1:344849505667:web:9a8ddb0a009f458fca2ab6",
+        appId: "1:344849505667:web:9a8ddb0a009f458fca2ab6"
       };
 
       const app = initializeApp(firebaseConfig);
@@ -162,16 +178,17 @@
       const displayBranch = document.getElementById("displayBranch");
       const displaySection = document.getElementById("displaySection");
 
+      const qrBtn = document.getElementById("qrBtn");
       const reEnrollBtn = document.getElementById("reEnrollBtn");
       const editProfileBtn = document.getElementById("editProfileBtn");
       const logoutBtn = document.getElementById("logoutBtn");
+      const attendanceBtn = document.getElementById("attendanceBtn");
 
-      // fallback for broken cloudinary links
+
       profilePhoto.onerror = () => {
         profilePhoto.src = "assets/no-image.png";
       };
 
-      // Guard: if they somehow reached here manually
       if (!localStorage.getItem("currentUserUid")) {
         window.location.href = "index.html";
       }
@@ -199,31 +216,20 @@
             return;
           }
 
-          // Redirect only for incomplete first-time flow
-          if (!data.profileSaved) {
-            window.location.href = "form.html";
-            return;
-          }
-          if (!data.photoEnrolled) {
-            window.location.href = "upload.html";
-            return;
-          }
+          if (!data.profileSaved) return (window.location.href = "form.html");
+          if (!data.photoEnrolled) return (window.location.href = "upload.html");
 
-          // SHOW DASHBOARD
           loading.style.display = "none";
           dashboard.style.display = "block";
 
           const info = data.student_info || {};
           const enroll = data.enrollment || {};
 
-          // Format name: make first letter uppercase
           if (info.student_name) {
             displayName.textContent = info.student_name
               .split(" ")
               .map((p) => p[0] + p.slice(1).toLowerCase())
               .join(" ");
-          } else {
-            displayName.textContent = "Student";
           }
 
           displayUsn.textContent = info.usn || "-";
@@ -234,6 +240,32 @@
         } catch (e) {
           window.location.href = "index.html";
         }
+
+        const userId = user.uid;
+
+        // Fetch student_info again to get USN
+        const r2 = await fetch(`http://localhost:5000/status?userId=${userId}`);
+        const data2 = await r2.json();
+
+        if (!data2.status === "success") {
+          console.error("Status error");
+          return;
+        }
+
+        const usn = data2.student_info.usn;
+        localStorage.setItem("student_uid", user.uid);
+
+
+
+
+
+
+
+      });
+
+      // Redirect to QR page
+      qrBtn.addEventListener("click", () => {
+        window.location.href = "qr.html";
       });
 
       reEnrollBtn.addEventListener("click", () => {
@@ -242,6 +274,11 @@
 
       editProfileBtn.addEventListener("click", () => {
         window.location.href = "form.html?edit=true";
+      });
+
+      attendanceBtn.addEventListener("click", () => {
+        const usn = displayUsn.textContent.trim();
+        window.location.href = `attendance.html?usn=${encodeURIComponent(usn)}`;
       });
 
       logoutBtn.addEventListener("click", async () => {

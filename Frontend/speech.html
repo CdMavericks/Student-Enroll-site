@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>STT → Gemini Notes (Final Version)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <style>
+    body {
+      background: #0d1117;
+      color: #e6edf3;
+      font-family: sans-serif;
+    }
+    .box {
+      background: #161b22;
+      padding: 25px;
+      border-radius: 12px;
+      border: 1px solid #30363d;
+      max-width: 900px;
+      margin: auto;
+    }
+    .transcript, .notes {
+      background: black;
+      color: #00ff87;
+      padding: 15px;
+      min-height: 150px;
+      border-radius: 8px;
+      white-space: pre-wrap;
+      overflow-y: auto;
+    }
+  </style>
+</head>
+
+<body class="p-8">
+
+<div class="box">
+  <h1 class="text-3xl font-bold mb-4">🎤 Live STT → Structured Notes Generator</h1>
+
+  <label class="font-semibold">Gemini API Key (Saved Locally):</label>
+  <input id="apiKey" type="password" class="w-full p-3 bg-[#0d1117] border border-gray-700 rounded mt-2 mb-4" placeholder="Enter your Gemini API key">
+
+  <button id="saveKeyBtn" class="w-full bg-sky-700 hover:bg-sky-800 py-3 rounded mb-5">
+    Save API Key
+  </button>
+
+  <button id="startBtn" class="w-full bg-green-600 hover:bg-green-700 py-3 rounded mb-3">
+    Start Recording
+  </button>
+
+  <button id="stopBtn" class="w-full bg-red-600 hover:bg-red-700 py-3 rounded mb-6" disabled>
+    Stop + Generate Notes
+  </button>
+
+  <h2 class="text-xl font-bold mb-2">Live Transcript</h2>
+  <div id="transcript" class="transcript"></div>
+
+  <h2 class="text-xl font-bold mt-6 mb-2">Generated Notes</h2>
+  <div id="notesOutput" class="notes"></div>
+</div>
+
+<script>
+// -----------------------------
+// Save API Key
+// -----------------------------
+document.getElementById("saveKeyBtn").onclick = () => {
+  const key = document.getElementById("apiKey").value.trim();
+  if (!key) return alert("Enter API key first!");
+  localStorage.setItem("GEMINI_KEY", key);
+  alert("API key saved!");
+};
+
+// auto-load saved key
+document.getElementById("apiKey").value = localStorage.getItem("GEMINI_KEY") || "";
+
+
+// -----------------------------
+// Google Web Speech API (Free STT)
+// -----------------------------
+window.SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+let recognition = new SpeechRecognition();
+recognition.lang = "en-IN";
+recognition.continuous = true;
+recognition.interimResults = true;
+
+let finalTranscriptText = "";
+
+recognition.onresult = (event) => {
+  let interim = "";
+  for (let i = event.resultIndex; i < event.results.length; i++) {
+    let text = event.results[i][0].transcript;
+
+    if (event.results[i].isFinal) finalTranscriptText += text + " ";
+    else interim += text;
+  }
+
+  document.getElementById("transcript").textContent =
+    finalTranscriptText + " (" + interim + ")";
+};
+
+
+// -----------------------------
+// Start Recording
+// -----------------------------
+document.getElementById("startBtn").onclick = () => {
+  finalTranscriptText = "";
+  document.getElementById("transcript").textContent = "";
+  document.getElementById("notesOutput").textContent = "";
+
+  recognition.start();
+
+  document.getElementById("startBtn").disabled = true;
+  document.getElementById("stopBtn").disabled = false;
+};
+
+
+// -----------------------------
+// Stop Recording & Ask Gemini for Notes
+// -----------------------------
+document.getElementById("stopBtn").onclick = async () => {
+  recognition.stop();
+
+  document.getElementById("startBtn").disabled = false;
+  document.getElementById("stopBtn").disabled = true;
+
+  const transcript = finalTranscriptText.trim();
+  if (!transcript) {
+    document.getElementById("notesOutput").textContent = "No transcript captured.";
+    return;
+  }
+
+  document.getElementById("notesOutput").textContent = "Creating notes...";
+
+  const key = localStorage.getItem("GEMINI_KEY");
+  if (!key) return alert("API key not saved!");
+
+  const prompt = `
+Turn the following STT transcript into structured, exam-quality class notes.
+
+--- MUST FOLLOW THIS EXACT FORMAT ---
+
+For each topic detected:
+
+### Topic / Concept Name
+
+**Definition:**  
+(One sentence. If none given, write “No formal definition given.”)
+
+**Explanation / Details:**  
+- Bullet points with clean explanations  
+- Merge broken STT sentences  
+- Include complexities, properties, behavior  
+- Maintain chronological order  
+
+**Examples:**  
+- List every example mentioned  
+
+**Code Implementation:**  
+If the transcript includes code (C++ or any language), do ALL of the following:
+- Reconstruct the code correctly  
+- Restore brackets, indentation, syntax  
+- Output inside markdown code block  
+- Add useful comments  
+
+\`\`\`cpp
+// Example structure (Gemini must output like this)
+// Proper indentation enforced
+\`\`\`
+
+**Functions (Striver-style):**  
+If the topic is related to C++ STL (set, unordered_set, vector, map):
+Automatically include:
+- Full list of STL functions  
+- Meaning of each  
+- Time complexity  
+
+**Jokes / Side Comments:**  
+Include all jokes, off-topic remarks, sarcasm, teacher comments, and where they occurred.
+
+---
+
+Transcript:
+${transcript}
+`;
+
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${key}`;
+
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+  });
+
+  const data = await res.json();
+  const notes = data.candidates?.[0]?.content?.parts?.[0]?.text || "Error creating notes.";
+
+  document.getElementById("notesOutput").textContent = notes;
+};
+</script>
+
+</body>
+</html>

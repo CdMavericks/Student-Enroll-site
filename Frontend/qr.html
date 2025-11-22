@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>QR Attendance Generator</title>
+
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            text-align: center;
+            background: #f4f4f4;
+            margin: 0;
+            padding: 20px;
+        }
+
+        #qrBox {
+            margin-top: 20px;
+            padding: 20px;
+            background: white;
+            border-radius: 12px;
+            display: inline-block;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+
+        #qrImage {
+            width: 260px;
+            height: 260px;
+            margin-bottom: 15px;
+        }
+
+        button {
+            padding: 12px 18px;
+            border: none;
+            background: #0066ff;
+            color: white;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+
+        button:disabled {
+            background: #cccccc;
+        }
+
+        #timer {
+            margin-top: 8px;
+            font-size: 18px;
+            color: #444;
+        }
+    </style>
+</head>
+<body>
+
+    <h2>ClassSight — Generate Attendance QR</h2>
+    <p>Show this QR to the teacher's camera to mark attendance.</p>
+
+    <button onclick="generateQR()" id="btnGen">Generate QR</button>
+
+    <div id="qrBox" style="display:none;">
+        <img id="qrImage" src="">
+        <div id="timer">Expires in: <b>10</b>s</div>
+    </div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrious/4.0.2/qrious.min.js"></script>
+<script>
+    const BACKEND = "http://127.0.0.1:5005/api/qr/generate";
+
+    // ✨ Assume user_id comes from login system; for testing hardcode:
+    const user_id = "NNM24CS124";
+    // localStorage.setItem("user_id", "1");
+
+    let countdown = null;
+
+    async function generateQR() {
+        const btn = document.getElementById("btnGen");
+        btn.disabled = true;
+
+        try {
+            const res = await fetch(BACKEND, {
+                method: "POST",
+                headers: {"Content-Type": "application/json"},
+                body: JSON.stringify({ user_id })
+            });
+
+            const data = await res.json();
+            if (!data.token_value) {
+                alert("Error: " + JSON.stringify(data));
+                btn.disabled = false;
+                return;
+            }
+
+            showQR(data.token_value, data.expires_in);
+
+        } catch (err) {
+            alert("Backend unreachable!");
+            btn.disabled = false;
+        }
+    }
+
+    function showQR(token, expires_in) {
+        const qrBox = document.getElementById("qrBox");
+        const qrImg = document.getElementById("qrImage");
+        const timer = document.getElementById("timer");
+
+        qrBox.style.display = "inline-block";
+
+        // Render QR
+        const qr = new QRious({
+            value: token,
+            size: 260
+        });
+        qrImg.src = qr.toDataURL();
+
+        // Countdown timer
+        let t = expires_in;
+        timer.innerHTML = `Expires in: <b>${t}</b>s`;
+
+        clearInterval(countdown);
+        countdown = setInterval(() => {
+            t--;
+            timer.innerHTML = `Expires in: <b>${t}</b>s`;
+
+            if (t <= 0) {
+                clearInterval(countdown);
+                timer.innerHTML = "<b>Expired</b>";
+                document.getElementById("btnGen").disabled = false;
+            }
+        }, 1000);
+    }
+</script>
+
+</body>
+</html>
+    

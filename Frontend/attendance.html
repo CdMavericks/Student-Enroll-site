@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Student Attendance – ClassSight</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <link rel="stylesheet" href="styles.css">
+  <style>
+    body {
+      font-family: Inter, system-ui, Arial, sans-serif;
+      background: #0b1120;
+      color: #e5e7eb;
+      margin: 0;
+      padding: 20px;
+    }
+    .page {
+      max-width: 1100px;
+      margin: 0 auto;
+    }
+    header {
+      display:flex;
+      justify-content:space-between;
+      align-items:flex-start;
+      margin-bottom:16px;
+    }
+    .badge-usn {
+      display:inline-flex;
+      align-items:center;
+      padding:4px 10px;
+      border-radius:999px;
+      background:rgba(15,23,42,0.9);
+      border:1px solid rgba(148,163,184,0.5);
+      font-size:12px;
+    }
+    .layout {
+      display:grid;
+      grid-template-columns: 320px 1fr;
+      gap:16px;
+    }
+    .card {
+      background:linear-gradient(145deg, rgba(15,23,42,0.96), rgba(17,24,39,0.98));
+      border-radius:16px;
+      padding:16px 18px;
+      box-shadow:0 18px 40px rgba(0,0,0,0.5);
+      border:1px solid rgba(75,85,99,0.8);
+    }
+    h2,h3,h4 {
+      margin:0 0 8px;
+    }
+    .stat-big {
+      font-size:32px;
+      font-weight:700;
+    }
+    .stat-label {
+      font-size:12px;
+      color:#9ca3af;
+    }
+    .stat-row {
+      display:flex;
+      gap:14px;
+      margin-top:10px;
+    }
+    .stat-pill {
+      padding:8px 10px;
+      border-radius:10px;
+      background:rgba(15,23,42,0.9);
+      font-size:12px;
+    }
+    .chip {
+      font-size:11px;
+      padding:4px 8px;
+      border-radius:999px;
+      border:1px solid rgba(148,163,184,0.4);
+      display:inline-flex;
+      align-items:center;
+      gap:4px;
+    }
+    .chip-dot {
+      width:6px;
+      height:6px;
+      border-radius:999px;
+      background:#22c55e;
+    }
+    table {
+      width:100%;
+      border-collapse:collapse;
+      font-size:13px;
+      margin-top:6px;
+    }
+    th, td {
+      padding:8px 6px;
+      border-bottom:1px solid rgba(55,65,81,0.7);
+      text-align:left;
+    }
+    th {
+      color:#9ca3af;
+      font-weight:500;
+      font-size:12px;
+    }
+    tr:hover {
+      background:rgba(15,23,42,0.6);
+    }
+    .status-pill {
+      padding:4px 8px;
+      border-radius:999px;
+      font-size:11px;
+      display:inline-block;
+    }
+    .status-present {
+      background:rgba(22,163,74,0.15);
+      color:#bbf7d0;
+      border:1px solid rgba(22,163,74,0.5);
+    }
+    .status-absent {
+      background:rgba(220,38,38,0.15);
+      color:#fecaca;
+      border:1px solid rgba(220,38,38,0.5);
+    }
+    .filters {
+      display:flex;
+      gap:8px;
+      align-items:flex-end;
+      margin-top:8px;
+      flex-wrap:wrap;
+    }
+    .filters label {
+      display:block;
+      font-size:11px;
+      margin-bottom:4px;
+      color:#9ca3af;
+    }
+    .filters input[type="date"],
+    .filters select {
+      padding:6px 8px;
+      border-radius:8px;
+      border:1px solid rgba(75,85,99,0.9);
+      background:#020617;
+      color:#e5e7eb;
+      font-size:12px;
+    }
+    .btn {
+      padding:7px 10px;
+      border-radius:999px;
+      border:none;
+      cursor:pointer;
+      font-size:12px;
+      background:linear-gradient(135deg,#2563eb,#4f46e5);
+      color:#fff;
+    }
+    .btn.secondary {
+      background:transparent;
+      border:1px solid rgba(148,163,184,0.5);
+      color:#e5e7eb;
+    }
+    .muted {
+      font-size:12px;
+      color:#9ca3af;
+    }
+  </style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <div>
+      <h2 id="studentName">Student Attendance</h2>
+      <div class="badge-usn">
+        <span id="studentUsn">USN</span>&nbsp;·&nbsp;
+        <span id="studentBranch"></span>
+        &nbsp;·&nbsp;<span id="studentSection"></span>
+      </div>
+    </div>
+    <div>
+      <button class="btn secondary" onclick="window.location.href='dashboard.html'">
+        ← Back to Dashboard
+      </button>
+
+    </div>
+  </header>
+
+  <div class="layout">
+    <!-- LEFT: SUMMARY -->
+    <div class="card">
+      <h3>Summary</h3>
+      <div id="summaryBlock">
+        <div class="stat-big" id="summaryPercent">--%</div>
+        <div class="stat-label">Overall attendance</div>
+        <div class="stat-row">
+          <div class="stat-pill">
+            <div class="stat-label">Total Classes</div>
+            <div id="summaryTotal">--</div>
+          </div>
+          <div class="stat-pill">
+            <div class="stat-label">Attended</div>
+            <div id="summaryAttended">--</div>
+          </div>
+          <div class="stat-pill">
+            <div class="stat-label">Absent</div>
+            <div id="summaryAbsent">--</div>
+          </div>
+        </div>
+      </div>
+
+      <h4 style="margin-top:16px;">By Subject</h4>
+      <div style="margin-bottom:4px;" class="muted">
+        Each subject's percentage is calculated independently.
+      </div>
+      <table id="subjectTable">
+        <thead>
+          <tr>
+            <th>Subject</th>
+            <th>Attended</th>
+            <th>Total</th>
+            <th>%</th>
+          </tr>
+        </thead>
+        <tbody id="subjectTbody">
+          <tr><td colspan="4" class="muted">Loading...</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- RIGHT: DATE-WISE LOG -->
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h3>Daily Log</h3>
+        <div class="chip">
+          <span class="chip-dot"></span>
+          <span id="logInfo">Latest finalized entries</span>
+        </div>
+      </div>
+
+      <div class="filters">
+        <div>
+          <label>From</label>
+          <input type="date" id="fromDate">
+        </div>
+        <div>
+          <label>To</label>
+          <input type="date" id="toDate">
+        </div>
+        <div>
+          <label>Subject</label>
+          <select id="filterSubject">
+            <option value="">All</option>
+          </select>
+        </div>
+        <div>
+          <button class="btn" id="applyFilters">Apply</button>
+        </div>
+        <div>
+          <button class="btn secondary" id="clearFilters">Clear</button>
+        </div>
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Day</th>
+            <th>Subject</th>
+            <th>Time</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody id="logTbody">
+          <tr><td colspan="5" class="muted">Loading...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+  const API_ROOT = "http://localhost:5000";
+
+  function q(sel,p=document){return p.querySelector(sel);}
+  function qs(name){return new URLSearchParams(window.location.search).get(name);}
+
+  const usn = qs("usn");
+  const userId = localStorage.getItem("student_uid");
+
+  if (!usn) {
+    alert("No USN provided. Redirecting.");
+    window.location.href = "student_index.html";
+  }
+
+  async function loadStudentInfo(){
+    const res = await fetch(`${API_ROOT}/student/info?userId=${encodeURIComponent(userId)}&usn=${encodeURIComponent(usn)}`)
+    if(!res.ok){
+      alert("Student not found."); 
+      window.location.href = "student_index.html";
+      return;
+    }
+    const s = await res.json();
+    q("#studentName").innerText = s.student_name || "Student Attendance";
+    q("#studentUsn").innerText = s.usn;
+    q("#studentBranch").innerText = s.student_branch || "";
+    q("#studentSection").innerText = s.student_section || "";
+  }
+
+  async function loadSummary(){
+    const res = await fetch(`${API_ROOT}/student/attendance/summary?userId=${encodeURIComponent(userId)}&usn=${encodeURIComponent(usn)}`)
+    if(!res.ok){
+      console.error("Failed to load summary");
+      return;
+    }
+    const data = await res.json();
+    const o = data.overall;
+    const overallPct = o.percentage || 0;
+    q("#summaryPercent").innerText = overallPct.toFixed(2) + "%";
+    q("#summaryTotal").innerText = o.total_classes;
+    q("#summaryAttended").innerText = o.attended;
+    q("#summaryAbsent").innerText = (o.total_classes - o.attended);
+
+    // Fill subject table
+    const tbody = q("#subjectTbody");
+    tbody.innerHTML = "";
+    if(!data.by_subject || data.by_subject.length === 0){
+      const tr = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = 4;
+      td.className = "muted";
+      td.textContent = "No finalized attendance yet.";
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+    const subjectSet = new Set();
+    data.by_subject.forEach(s => {
+      subjectSet.add(s.subject);
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td>${s.subject}</td>
+        <td>${s.attended}</td>
+        <td>${s.total}</td>
+        <td>${s.percentage.toFixed(2)}%</td>
+      `;
+      tbody.appendChild(tr);
+    });
+
+    // Fill subject filter dropdown
+    const filterSelect = q("#filterSubject");
+    filterSelect.innerHTML = `<option value="">All</option>`;
+    Array.from(subjectSet).sort().forEach(sub => {
+      const opt = document.createElement("option");
+      opt.value = sub;
+      opt.textContent = sub;
+      filterSelect.appendChild(opt);
+    });
+  }
+
+  async function loadLog(){
+    const from = q("#fromDate").value;
+    const to = q("#toDate").value;
+    const subj = q("#filterSubject").value;
+
+    const params = new URLSearchParams({ usn });
+    if(from) params.append("start_date", from);
+    if(to) params.append("end_date", to);
+    if(subj) params.append("subject", subj);
+
+    params.append("userId", userId);
+
+    // REPLACE fetch line with this:
+    const res = await fetch(`${API_ROOT}/student/attendance/list?` + params.toString());
+    const tbody = q("#logTbody");
+    tbody.innerHTML = "";
+
+    if(!res.ok){
+      const tr = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = 5;
+      td.className = "muted";
+      td.textContent = "Failed to load log.";
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+
+    const rows = await res.json();
+    if(!rows || rows.length === 0){
+      const tr = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = 5;
+      td.className = "muted";
+      td.textContent = "No finalized attendance records.";
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+
+    rows.forEach(r => {
+      const tr = document.createElement("tr");
+      const statusClass = r.status === "Present" ? "status-present" : "status-absent";
+      tr.innerHTML = `
+        <td>${r.date}</td>
+        <td>${r.weekday}</td>
+        <td>${r.subject}</td>
+        <td>${r.start_time}–${r.end_time}</td>
+        <td><span class="status-pill ${statusClass}">${r.status}</span></td>
+      `;
+      tbody.appendChild(tr);
+    });
+  }
+
+  q("#applyFilters").onclick = loadLog;
+  q("#clearFilters").onclick = () => {
+    q("#fromDate").value = "";
+    q("#toDate").value = "";
+    q("#filterSubject").value = "";
+    loadLog();
+  };
+
+  (async function init(){
+    await loadStudentInfo();
+    await loadSummary();
+    await loadLog();
+  })();
+</script>
+</body>
+</html>
