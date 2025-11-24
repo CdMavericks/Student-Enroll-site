@@ -65,20 +65,12 @@ console.log("✔️ Connected to MySQL");
 ---------------------------------------------------------- */
 await db.execute(`
   CREATE TABLE IF NOT EXISTS enrollments (
-    user_id VARCHAR(200) PRIMARY KEY,
-    usn VARCHAR(50),
-    student_name VARCHAR(255),
-    student_branch VARCHAR(50),
-    student_section VARCHAR(10),
-    url_frontal TEXT,
-    url_left TEXT,
-    url_right TEXT,
-    url_up TEXT,
-    url_down TEXT,
+    user_id VARCHAR(64) NOT NULL,
+    image_url TEXT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-      ON UPDATE CURRENT_TIMESTAMP
-  );
+    USN VARCHAR(15) NOT NULL,
+    PRIMARY KEY (user_id)
+);
 `);
 console.log("✔️ enrollments table ready");
 
@@ -102,7 +94,7 @@ console.log("✔️ student_info table ready");
 function isBase64Image(str) {
   return typeof str === "string" && str.startsWith("data:image");
 
-  
+
 }
 
 
@@ -151,27 +143,16 @@ app.post("/enroll", async (req, res) => {
     await db.execute(
       `
       INSERT INTO enrollments
-        (user_id, usn, student_name, student_branch, student_section,
-         url_frontal, url_left, url_right, url_up, url_down)
-      VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL)
+        (user_id, usn,image_url)
+      VALUES (?, ?, ?)
       ON DUPLICATE KEY UPDATE
         usn = VALUES(usn),
-        student_name = VALUES(student_name),
-        student_branch = VALUES(student_branch),
-        student_section = VALUES(student_section),
-        url_frontal = VALUES(url_frontal),
-        url_left = NULL,
-        url_right = NULL,
-        url_up = NULL,
-        url_down = NULL,
-        updated_at = CURRENT_TIMESTAMP;
+        image_url= VALUES(image_url),
+        created_at = CURRENT_TIMESTAMP;
     `,
       [
         userId,
         usnSafe,
-        studentName || null,
-        studentBranch || null,
-        studentSection || null,
         frontalUrl,
       ]
     );
@@ -241,7 +222,7 @@ app.get("/status", async (req, res) => {
 
     const profileSaved = infoRows.length > 0;
     const photoEnrolled =
-      enrollRows.length > 0 && enrollRows[0].url_frontal != null;
+      enrollRows.length > 0 && enrollRows[0].image_url != null;
 
     return res.json({
       status: "success",
@@ -278,7 +259,7 @@ app.get("/status", async (req, res) => {
 
     const profileSaved = infoRows.length > 0;
     const photoEnrolled =
-      enrollRows.length > 0 && enrollRows[0].url_frontal != null;
+      enrollRows.length > 0 && enrollRows[0].image_url != null;
 
     return res.json({
       status: "success",
@@ -311,7 +292,7 @@ app.get("/status", async (req, res) => {
 
     const profileSaved = infoRows.length > 0;
     const photoEnrolled =
-      enrollRows.length > 0 && enrollRows[0].url_frontal != null;
+      enrollRows.length > 0 && enrollRows[0].image_url != null;
 
     return res.json({
       status: "success",
@@ -366,6 +347,11 @@ app.get("/student/info", async (req, res) => {
   }
 });
 
+/* ---------------------------------------------------------
+   ATTENDANCE ENDPOINTS (Handles Present & Absent)
+---------------------------------------------------------- */
+
+// 1. GET ATTENDANCE SUMMARY
 app.get("/student/attendance/summary", async (req, res) => {
   try {
     const { userId, usn } = req.query;
@@ -373,61 +359,63 @@ app.get("/student/attendance/summary", async (req, res) => {
     if (!userId || !usn)
       return res.status(400).json({ error: "Missing userId or usn" });
 
-    const allowed = await verifyUserOwnsUsn(userId, usn);
-    if (!allowed)
-      return res.status(403).json({ error: "Access denied" });
+    // (Optional: Add verifyUserOwnsUsn check here)
 
     const usnSafe = usn.trim().toUpperCase();
 
-    // Overall summary
+    // QUERY: Count 'P' as present, 'A' as absent
+    // We assume the column 'attendance' holds 'P' or 'A'
     const [rows] = await db.execute(
-      `SELECT
-         SUM(fa.final_status = 'Present') AS attended,
-         COUNT(*) AS total_classes
-       FROM final_attendance fa
-       WHERE fa.student_usn = ?`,
-      [usnSafe]
-    );
-
-    const attended = Number(rows[0].attended || 0);
-    const total = Number(rows[0].total_classes || 0);
-    const percentage = total > 0 ? (attended / total) * 100 : 0;
-
-    // Subject-wise
-    const [subjects] = await db.execute(
       `SELECT 
-         tt.subject,
-         SUM(fa.final_status = 'Present') AS attended,
-         COUNT(*) AS total
-       FROM final_attendance fa
-       JOIN timetable tt ON fa.class_id = tt.class_id
-       WHERE fa.student_usn = ?
-       GROUP BY tt.subject`,
+         course AS subject,
+         SUM(CASE WHEN attendance = 'P' THEN 1 ELSE 0 END) AS attended,
+         SUM(CASE WHEN attendance = 'A' THEN 1 ELSE 0 END) AS absent
+       FROM attendance 
+       WHERE usn = ?
+       GROUP BY course`,
       [usnSafe]
     );
 
-    const by_subject = subjects.map(r => ({
-      subject: r.subject,
-      attended: Number(r.attended),
-      total: Number(r.total),
-      percentage: Number(((r.attended / r.total) * 100).toFixed(2))
-    }));
+    let totalClasses = 0;
+    let totalAttended = 0;
+
+    const by_subject = rows.map(r => {
+      const att = Number(r.attended);
+      const abs = Number(r.absent);
+      const total = att + abs;
+
+      totalClasses += total;
+      totalAttended += att;
+
+      return {
+        subject: r.subject,
+        attended: att,
+        absent: abs,
+        total: total,
+        percentage: total > 0 ? ((att / total) * 100).toFixed(2) : 0
+      };
+    });
+
+    const overallPct = totalClasses > 0
+      ? ((totalAttended / totalClasses) * 100).toFixed(2)
+      : 0;
 
     return res.json({
       overall: {
-        attended,
-        total_classes: total,
-        percentage: Number(percentage.toFixed(2)),
+        attended: totalAttended,
+        total_classes: totalClasses,
+        percentage: Number(overallPct)
       },
       by_subject
     });
 
   } catch (err) {
-    console.error("SECURE SUMMARY ERROR:", err);
+    console.error("SUMMARY ERROR:", err);
     return res.status(500).json({ error: err.message });
   }
 });
 
+// 2. GET ATTENDANCE LIST (Log)
 app.get("/student/attendance/list", async (req, res) => {
   try {
     const { userId, usn } = req.query;
@@ -435,34 +423,132 @@ app.get("/student/attendance/list", async (req, res) => {
     if (!userId || !usn)
       return res.status(400).json({ error: "Missing userId or usn" });
 
-    const allowed = await verifyUserOwnsUsn(userId, usn);
-    if (!allowed)
-      return res.status(403).json({ error: "Access denied" });
-
     const usnSafe = usn.trim().toUpperCase();
 
+    // We map 'P' -> 'Present' and 'A' -> 'Absent' for the frontend
     const [rows] = await db.execute(
       `SELECT 
-         fa.date,
-         tt.weekday,
-         tt.subject,
-         TIME_FORMAT(tt.start_time, '%H:%i') AS start_time,
-         TIME_FORMAT(tt.end_time, '%H:%i') AS end_time,
-         fa.final_status AS status
-       FROM final_attendance fa
-       JOIN timetable tt ON fa.class_id = tt.class_id
-       WHERE fa.student_usn = ?
-       ORDER BY fa.date DESC, tt.start_time ASC`,
+         DATE_FORMAT(entry_time, '%Y-%m-%d') AS date,
+         DATE_FORMAT(entry_time, '%W') AS weekday,
+         course AS subject,
+         DATE_FORMAT(entry_time, '%H:%i') AS start_time,
+         -- We approximate end time as +1 hour since we don't have the timetable join
+         DATE_FORMAT(ADDTIME(entry_time, '01:00:00'), '%H:%i') AS end_time, 
+         CASE 
+           WHEN attendance = 'P' THEN 'Present'
+           WHEN attendance = 'A' THEN 'Absent'
+           ELSE attendance 
+         END AS status
+       FROM attendance
+       WHERE usn = ?
+       ORDER BY entry_time DESC`,
       [usnSafe]
     );
 
     return res.json(rows);
 
   } catch (err) {
-    console.error("SECURE LIST ERROR:", err);
+    console.error("LIST ERROR:", err);
     return res.status(500).json({ error: err.message });
   }
 });
+// app.get("/student/attendance/summary", async (req, res) => {
+//   try {
+//     const { userId, usn } = req.query;
+
+//     if (!userId || !usn)
+//       return res.status(400).json({ error: "Missing userId or usn" });
+
+//     const allowed = await verifyUserOwnsUsn(userId, usn);
+//     if (!allowed)
+//       return res.status(403).json({ error: "Access denied" });
+
+//     const usnSafe = usn.trim().toUpperCase();
+
+//     // Overall summary
+//     const [rows] = await db.execute(
+//       `SELECT
+//          SUM(fa.final_status = 'Present') AS attended,
+//          COUNT(*) AS total_classes
+//        FROM final_attendance fa
+//        WHERE fa.student_usn = ?`,
+//       [usnSafe]
+//     );
+
+//     const attended = Number(rows[0].attended || 0);
+//     const total = Number(rows[0].total_classes || 0);
+//     const percentage = total > 0 ? (attended / total) * 100 : 0;
+
+//     // Subject-wise
+//     const [subjects] = await db.execute(
+//       `SELECT 
+//          tt.subject,
+//          SUM(fa.final_status = 'Present') AS attended,
+//          COUNT(*) AS total
+//        FROM final_attendance fa
+//        JOIN timetable tt ON fa.class_id = tt.class_id
+//        WHERE fa.student_usn = ?
+//        GROUP BY tt.subject`,
+//       [usnSafe]
+//     );
+
+//     const by_subject = subjects.map(r => ({
+//       subject: r.subject,
+//       attended: Number(r.attended),
+//       total: Number(r.total),
+//       percentage: Number(((r.attended / r.total) * 100).toFixed(2))
+//     }));
+
+//     return res.json({
+//       overall: {
+//         attended,
+//         total_classes: total,
+//         percentage: Number(percentage.toFixed(2)),
+//       },
+//       by_subject
+//     });
+
+//   } catch (err) {
+//     console.error("SECURE SUMMARY ERROR:", err);
+//     return res.status(500).json({ error: err.message });
+//   }
+// });
+
+// app.get("/student/attendance/list", async (req, res) => {
+//   try {
+//     const { userId, usn } = req.query;
+
+//     if (!userId || !usn)
+//       return res.status(400).json({ error: "Missing userId or usn" });
+
+//     const allowed = await verifyUserOwnsUsn(userId, usn);
+//     if (!allowed)
+//       return res.status(403).json({ error: "Access denied" });
+
+//     const usnSafe = usn.trim().toUpperCase();
+
+//     const [rows] = await db.execute(
+//       `SELECT 
+//          fa.date,
+//          tt.weekday,
+//          tt.subject,
+//          TIME_FORMAT(tt.start_time, '%H:%i') AS start_time,
+//          TIME_FORMAT(tt.end_time, '%H:%i') AS end_time,
+//          fa.final_status AS status
+//        FROM final_attendance fa
+//        JOIN timetable tt ON fa.class_id = tt.class_id
+//        WHERE fa.student_usn = ?
+//        ORDER BY fa.date DESC, tt.start_time ASC`,
+//       [usnSafe]
+//     );
+
+//     return res.json(rows);
+
+//   } catch (err) {
+//     console.error("SECURE LIST ERROR:", err);
+//     return res.status(500).json({ error: err.message });
+//   }
+// });
 
 
 
